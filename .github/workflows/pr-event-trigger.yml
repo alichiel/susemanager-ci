@@ -1,0 +1,30 @@
+name: PR event trigger
+
+on:
+  pull_request:
+    branches:
+      - master
+    types:
+      - opened
+      - reopened
+      - synchronize
+
+permissions:
+  contents: read
+
+jobs:
+  trigger:
+    name: Publish the pull request number
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Save the pull request number
+      env:
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: echo "PR_NUMBER=${PR_NUMBER}" > pr-metadata
+
+    - name: Upload the pull request metadata
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+      with:
+        name: pr-metadata
+        path: pr-metadata

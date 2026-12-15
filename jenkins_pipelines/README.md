@@ -16,8 +16,10 @@ jenkins_pipelines/
 ├── data/                        # Non MU channels tasks description
 ├── environments/
 │   ├── build-validation/        # One job file per BV environment (parameter files)
+│   ├── ci/                      # One job file per nightly CI environment (5.1, 5.2, Head, Uyuni), run by pipeline-ci.groovy
 │   ├── common/                  # Shared Groovy pipeline logic
 │   ├── personal/                # Personal pipeline job definitions
+│   ├── reference/               # Reference environment job files
 │   ├── salt-shaker/             # One job file per Salt-shaker job (parameter files)
 │   ├── sle-maintenance-update/  # One job file per SLE Maintenance environment (parameter files)
 │   └── manager* | uyuni*        # One job file per other environment (parameter files) mainly CIs
@@ -36,6 +38,12 @@ jenkins_pipelines/
 
 Each file in this directory is a **job definition** for one BV environment (e.g. `manager-5.2-sles-qe-build-validation`). These files are thin wrappers: they define the job-specific parameters and delegate all pipeline logic to the shared `common/pipeline-build-validation.groovy`.
 
+### `environments/ci/`
+
+Nightly CI jobs (`manager-5.1-dev-acceptance-tests`, `manager-5.2-dev-acceptance-tests-podman`, `manager-Head-dev-acceptance-tests-podman`, `uyuni-master-dev-acceptance-tests-podman`). Thin wrappers that set `mutableParams.deployment_tfvars` and `nightly = true`, then delegate to `common/pipeline-ci.groovy`. They deploy with the generic `templates/build-validation-single-provider.tf` and a static tfvars file from `terracumber_config/tf_files/tfvars/ci/` (one per job, e.g. `mlm51_ci_prg.tfvars`), cleaned to the `minions_to_run` selection. The 5.1 PRG, 5.2, Head and Uyuni environments include a peripheral server (`server2_containerized`, `prh1`) for the hub stage (`must_run_hub`). The 5.1 SLC (`-BACKUP`) environment has none, so its `must_run_hub` defaults to `false`; keep it off unless a peripheral is added to `mlm51_ci_slc.tfvars` (with its DHCP/DNS entries).
+
+To add or change a CI environment: edit its tfvars (MACs must match the DHCP/DNS entries in the `infrastructure` repo), and keep the job file under `ci/`. Jenkins job paths (`flowDefinition`) live in `jenkins-container/jobs-*.json`.
+
 ### `environments/common/`
 
 Contains the shared Groovy pipeline scripts reused across multiple jobs:
@@ -43,12 +51,12 @@ Contains the shared Groovy pipeline scripts reused across multiple jobs:
 | File                                       | Purpose                              |
 |--------------------------------------------|--------------------------------------|
 | `pipeline-build-validation.groovy`         | Standard BV pipeline (deploy + test) |
-| `pipeline-build-validation-aws.groovy`     | BV pipeline for AWS deployments      |
+| `pipeline-build-validation-cloud.groovy`   | BV pipeline for AWS and Azure deployments (`cloud` parameter) |
 | `pipeline-build-validation-aws-mirror.groovy` | Shared AWS infrastructure (VPC, bastion, private mirror) for the AWS BV pipelines |
 | `pipeline-build-validation-cleanup.groovy` | Standalone cleanup pipeline for BV   |
 | `pipeline-personal.groovy`                 | Personal CI pipeline                 |
-| `pipeline.groovy`                          | Standard testsuite pipeline (CI)     |
-| `pipeline-reference.groovy` / `pipeline-reference-new.groovy` | Reference environment pipelines |
+| `pipeline-ci.groovy`                       | CI pipeline (tfvars deployment, core, secondary, hub) used by `environments/ci/` and `reference/` |
+| `pipeline.groovy`                          | Legacy testsuite pipeline (remaining CI jobs, e.g. RKE2) |
 | `pipeline-salt-shaker.groovy`              | Salt-shaker pipeline                 |
 
 ## Build Validation pipeline
@@ -59,7 +67,7 @@ The BV pipeline assembles a `terraform.tfvars` file at runtime by merging severa
 
 The pipeline supports two deployment modes, selected by which parameter is provided:
 
-**Standard BV** (`deployment_tfvars` parameter): loads a static per-environment tfvars file from `terracumber_config/tf_files/tfvars/build-validation-tfvars/`, optionally strips minions not listed in `minions_to_run`, then merges location variables and injects dynamic values from Jenkins.
+**Standard BV** (`deployment_tfvars` parameter): loads a static per-environment tfvars file from `terracumber_config/tf_files/tfvars/build-validation/`, optionally strips minions not listed in `minions_to_run`, then merges location variables and injects dynamic values from Jenkins.
 
 **Personal BV** (`environment` parameter) — *work in progress*: a minimalist sandbox (controller, server, proxy, and up to 7 minions) that lets a developer test a specific submission or minion change in isolation, without impacting shared BV environments. Unlike *Sandbox BV* (which is used for BV pipeline development), Personal BV is intended for testing submission content. Personal BV reuses the same hardware as Personal CI; the two are **mutually exclusive** — only one can be deployed at a time on the same hardware.
 
@@ -103,4 +111,4 @@ python3 scripts/tf_vars_generator/prepare_tfvars.py \
 
 The output file is then passed to terracumber via `--tf_configuration_files`.
 
-For the full picture of how the tfvars files are structured and how they map to the sumaform `build_validation` module, see [terracumber_config/README.md](../terracumber_config/README.md).
+For the full picture of how the tfvars files are structured and how they map to the sumaform `test_environment` module, see [terracumber_config/README.md](../terracumber_config/README.md).

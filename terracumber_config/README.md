@@ -14,12 +14,13 @@ terracumber_config/
 │   │   ├── build-validation-single-provider.tf
 │   │   └── build-validation-multi-providers.tf
 │   ├── tfvars/
-│   │   ├── build-validation-tfvars/   # Per-environment tfvars for BV pipelines
+│   │   ├── build-validation/   # Per-environment tfvars for BV pipelines
 │   │   │   ├── mlm51_micro_build_validation_prg.tfvars
 │   │   │   ├── mlm52_micro_build_validation_prg.tfvars
 │   │   │   ├── mlm52_sles_build_validation_slc.tfvars
 │   │   │   └── ...
-│   │   ├── sle-update-tfvars/         # Per-environment tfvars for SLE update pipelines
+│   │   ├── ci/                 # Per-environment tfvars for nightly CI (mlm51_ci_prg, mlm52_podman_ci_prg, mlmhead_podman_ci_prg, uyuni_master_podman_ci_prg, ...)
+│   │   ├── sle-update/         # Per-environment tfvars for SLE update pipelines
 │   │   │   └── ...
 │   │   └── location.tfvars            # Location-specific network/infrastructure values
 │   └── variables/
@@ -33,7 +34,7 @@ The Build Validation (BV) pipeline uses a **dynamic, modular Terraform architect
 
 ### How it works
 
-The sumaform `modules/build_validation/main.tf` uses Terraform's `count` and `lookup` to conditionally create each minion: if a key is present in the `ENVIRONMENT_CONFIGURATION` map in the tfvars file, the module is created (`count = 1`); if it is absent, it is skipped (`count = 0`). This means a single `main.tf` serves all BV environments — only the tfvars file changes between deployments.
+The sumaform `modules/test_environment/main.tf` uses Terraform's `count` and `lookup` to conditionally create each minion: if a key is present in the `ENVIRONMENT_CONFIGURATION` map in the tfvars file, the module is created (`count = 1`); if it is absent, it is skipped (`count = 0`). This means a single `main.tf` serves all BV environments — only the tfvars file changes between deployments.
 
 To deploy a given environment, the Jenkins pipeline uses `prepare_tfvars.py` to assemble the final `terraform.tfvars` from multiple sources (see [tfvars generation](#tfvars-generation) below), then passes it to terracumber.
 
@@ -45,11 +46,11 @@ Because sumaform uses the [libvirt Terraform provider](https://github.com/dmacvi
 
 **`build-validation-multi-providers.tf`** — for sites with multiple hypervisors for the same architecture (e.g. SLC/backup). Each provider alias points to a separate hypervisor, allowing VMs to be distributed across machines. The wrapper declares one provider block per hypervisor and links them to the sumaform module via aliases.
 
-The wrapper templates call the sumaform `build_validation` module and pass the assembled configuration. The sumaform `main.tf` itself remains clean and environment-agnostic.
+The wrapper templates call the sumaform `test_environment` module and pass the assembled configuration. The sumaform `main.tf` itself remains clean and environment-agnostic.
 
 ### tfvars files
 
-Each environment has a dedicated `.tfvars` file under `tfvars/build-validation-tfvars/`. The file naming convention is:
+Each environment has a dedicated `.tfvars` file under `tfvars/build-validation/`. The file naming convention is:
 
 ```
 <product_version>_<image_type>_build_validation_<location>.tfvars
@@ -57,9 +58,11 @@ Each environment has a dedicated `.tfvars` file under `tfvars/build-validation-t
 
 For example: `mlm52_micro_build_validation_prg.tfvars`
 
+CI tfvars (`tfvars/ci/`) use the same lowercase style, `<product_version>[_<flavour>]_ci_<location>.tfvars` (e.g. `mlm52_podman_ci_prg.tfvars`, `uyuni_master_podman_ci_prg.tfvars`), and the same structure. They are consumed by `jenkins_pipelines/environments/common/pipeline-ci.groovy`.
+
 Each tfvars file defines two top-level variables:
 
-**`ENVIRONMENT_CONFIGURATION`** — a map describing every node in the environment. Each key matches a resource name known to the sumaform `build_validation` module. The presence of a key is what triggers deployment of that node. Most nodes only require `mac` and `name`; some have additional fields:
+**`ENVIRONMENT_CONFIGURATION`** — a map describing every node in the environment. Each key matches a resource name known to the sumaform `test_environment` module. The presence of a key is what triggers deployment of that node. Most nodes only require `mac` and `name`; some have additional fields:
 
 ```hcl
 ENVIRONMENT_CONFIGURATION = {
